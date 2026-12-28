@@ -11,10 +11,9 @@ des données ouvertes françaises.
 > historique, retour arrière et VACUUM.** La couche or n'est pas encore écrite. Bronze et argent
 > sont testés sur des fichiers synthétiques ; ils n'ont pas encore tourné
 > sur les vrais fichiers BAAC.
-> Le projet vit pour l'instant dans un sous-dossier de
-> [`factoryflow-data-platform`](https://github.com/chicwww/factoryflow-data-platform) : le dépôt dédié
-> `chicwww/lakehouse-spark-medallion` existe sur GitHub mais n'est pas encore
-> alimenté : **à faire par Francisca** (voir « Extraire ce dossier dans son propre dépôt »).
+> Les jours 26 à 38 ont été développés dans un sous-dossier de
+> [`factoryflow-data-platform`](https://github.com/chicwww/factoryflow-data-platform),
+> puis repris ici avec leur historique le 28 décembre 2026.
 
 ## Problème
 
@@ -184,9 +183,9 @@ Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
   des fichiers locaux. Empreintes absentes pour 2024 (non publiées) et pour
   les usagers 2022 (à relever) : elles sont calculées au téléchargement,
   à confirmer.
-- Les tests de ce sous-dossier tournent dans la CI de FactoryFlow, mais
-  seulement dans le conteneur (job `lakehouse-docker`) : pas encore de Ruff
-  ni de rapport de couverture pour ce sous-projet en CI (prévu jour 46).
+- Les tests tournent en CI seulement dans le conteneur (job
+  `lakehouse-docker`) : pas encore de Ruff ni de rapport de couverture
+  (prévu jour 46).
 
 - Couche bronze : séparateur `;` et encodage UTF-8 des fichiers BAAC sont
   des hypothèses **à confirmer** au premier vrai téléchargement (la
@@ -213,18 +212,6 @@ Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
   une écriture qui échoue juste après laisse l'année vide jusqu'au lancement
   suivant (Delta, au jour 36, rendra l'écriture atomique)
   ([page du jour 34](docs/wiki/2026-12-23-qualite-et-quarantaine.md)).
-
-## Extraire ce dossier dans son propre dépôt
-
-Une fois le dépôt vide `chicwww/lakehouse-spark-medallion` créé sur GitHub
-(public, sans README), depuis la racine de `factoryflow-data-platform` :
-
-```bash
-git subtree split --prefix=lakehouse-spark-medallion -b lakehouse-export
-git push git@github.com:chicwww/lakehouse-spark-medallion.git lakehouse-export:main
-```
-
-`git subtree split` garde l'historique des commits de ce dossier.
 
 ## Licence
 
