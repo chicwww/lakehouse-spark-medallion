@@ -1,0 +1,23 @@
+# Construit l'image Docker (Java 21, Python, PySpark épinglé) et lance le test
+# de fumée puis les tests dedans. Job repris de factoryflow-data-platform.
+# Docker est préinstallé sur les exécuteurs ubuntu-latest, vérifié le 2026-12-18 :
+# https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lakehouse-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t lakehouse-spark:ci .
+      - run: docker run --rm lakehouse-spark:ci
+      - run: docker run --rm lakehouse-spark:ci pytest -q
