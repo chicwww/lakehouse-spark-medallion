@@ -1,4 +1,4 @@
-.PHONY: help setup test lint format clean download bronze check-hashes silver history smoke docker-build docker-smoke
+.PHONY: help setup test lint format clean download bronze check-hashes silver gold history smoke docker-build docker-smoke
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-8s %s\n", $$1, $$2}'
@@ -32,6 +32,9 @@ check-hashes: setup ## Compare the SHA-1 kept in bronze (_source_sha1) with sour
 
 silver: setup ## Build the typed and cleaned silver layer from bronze (Delta tables, partitioned by year)
 	. .venv/bin/activate && python scripts/build_silver.py
+
+gold: setup ## Build the gold aggregates (by month, by department) from silver (Delta tables)
+	. .venv/bin/activate && python scripts/build_gold.py $(ARGS)
 
 history: setup ## Show the Delta history of the silver tables (VACUUM: make history ARGS=--vacuum)
 	. .venv/bin/activate && python scripts/delta_history.py $(ARGS)
