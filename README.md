@@ -4,13 +4,13 @@ Projet de portfolio et d'apprentissage en data engineering : un lakehouse
 en architecture médaillon (bronze, argent, or) construit avec PySpark, sur
 des données ouvertes françaises.
 
-> **Statut (2026-12-27) : squelette, choix des données, téléchargement
+> **Statut (2026-12-30) : squelette, choix des données, téléchargement
 > vérifié, Spark en Docker, couche bronze avec traçabilité, couche argent
 > typée, nettoyée, contrôlée par des règles de qualité (lignes rejetées en
 > quarantaine) et dédoublonnée, écrite en Delta Lake avec MERGE incrémental,
-> historique, retour arrière et VACUUM.** La couche or n'est pas encore écrite. Bronze et argent
-> sont testés sur des fichiers synthétiques ; ils n'ont pas encore tourné
-> sur les vrais fichiers BAAC.
+> historique, retour arrière et VACUUM, premiers agrégats de la couche or (par
+> mois et par département).** Les trois couches sont testées sur des fichiers
+> synthétiques ; elles n'ont pas encore tourné sur les vrais fichiers BAAC.
 > Les jours 26 à 38 ont été développés dans un sous-dossier de
 > [`factoryflow-data-platform`](https://github.com/chicwww/factoryflow-data-platform),
 > puis repris ici avec leur historique le 28 décembre 2026.
@@ -37,7 +37,7 @@ flowchart LR
 |---|---|---|
 | bronze | copie fidèle de la source, avec date d'ingestion et fichier d'origine | Parquet |
 | argent (`silver`) | schéma typé, nettoyage, dédoublonnage, lignes rejetées en quarantaine | Delta Lake (depuis le jour 36) |
-| or (`gold`) | agrégats prêts à l'usage | Delta Lake |
+| or (`gold`) | agrégats prêts à l'usage : `accidents_par_mois`, `accidents_par_departement` | Delta Lake (depuis le jour 41) |
 
 ## Données
 
@@ -78,6 +78,7 @@ make download  # télécharge les 28 fichiers BAAC (environ 223 Mo) dans data/ra
 make bronze    # copie data/raw dans data/lake/bronze en Parquet, partitionné par année
 make check-hashes  # compare les empreintes gardées en bronze au manifeste (code 1 si écart)
 make silver    # bronze typé, nettoyé, contrôlé et dédoublonné dans data/lake/silver, rejets dans data/lake/quarantine (tables Delta)
+make gold      # agrégats par mois et par département dans data/lake/gold, totaux contrôlés contre l'argent
 make history  # historique Delta des tables argent ; make history ARGS="--compare 0 1" ou ARGS=--vacuum (168 h)
 make help      # liste des commandes
 ```
@@ -106,6 +107,7 @@ src/lakehouse/bronze.py   couche bronze : CSV en Parquet, colonnes en texte, tra
 src/lakehouse/silver.py   couche argent : noms en minuscules, types, -1 en NULL, virgule décimale, date et heure
 src/lakehouse/dedup.py    dédoublonnage argent : une ligne par clé, la plus récente, doublons comptés
 src/lakehouse/quality.py  règles de qualité (rejet ou alerte) et séparation des lignes en quarantaine
+src/lakehouse/gold.py     couche or : agrégats par mois et par département, contrôle des totaux
 src/lakehouse/merge.py    MERGE incrémental en Delta : met à jour ce qui a changé, insère le nouveau, ne supprime rien
 src/lakehouse/history.py  historique Delta : lecture d'une ancienne version, comparaison, RESTORE, VACUUM à 7 jours minimum
 src/lakehouse/hashcheck.py contrôle des empreintes _source_sha1 de bronze contre le manifeste
@@ -113,6 +115,7 @@ scripts/download_baac.py  commande de téléchargement (make download)
 scripts/smoke_spark.py    test de fumée en ligne de commande (make smoke)
 scripts/ingest_bronze.py  ingestion bronze en ligne de commande (make bronze)
 scripts/build_silver.py   construction de la couche argent (make silver)
+scripts/build_gold.py     construction de la couche or (make gold)
 scripts/delta_history.py  historique, comparaison de versions et VACUUM des tables argent (make history)
 scripts/check_bronze_hashes.py  contrôle des empreintes bronze contre le manifeste (make check-hashes)
 Dockerfile                image d'exécution : Java 21 + Python 3 + PySpark épinglé
@@ -155,9 +158,23 @@ docs/decisions/           ADR (choix des données, puis choix techniques)
   même fichier, démarrage de Spark compris
   ([page du jour 34](docs/wiki/2026-12-23-qualite-et-quarantaine.md)).
 
+- Couche or, tables synthétiques en Parquet (125 000 accidents, 250 000
+  usagers, 2 cœurs) : les deux agrégats et leur contrôle en 6,0 s, puis 2,2 s
+  et 2,0 s dans la même session, écriture Delta non comprise
+  ([page du jour 41](docs/wiki/2026-12-30-couche-or-premiers-agregats.md)).
+
+- Tests : 151 réussis dans le conteneur en 8 min 18 s (CI n° 2 du dépôt,
+  2026-12-30).
+
 Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
 
 ## Limites
+
+- Couche or : aucun chiffre réel publié, faute de vrais fichiers chargés. Les
+  blessés hospitalisés ne sont plus un indicateur labellisé depuis 2019 et les
+  usagers en fuite sont inclus depuis 2021 (ONISR). Les deux tables sont
+  écrites dans deux transactions séparées
+  ([page du jour 41](docs/wiki/2026-12-30-couche-or-premiers-agregats.md)).
 
 - Historique Delta (jour 38) : VACUUM n'est pas lancé automatiquement et
   refuse moins de 168 heures de rétention ; une version plus ancienne que la
