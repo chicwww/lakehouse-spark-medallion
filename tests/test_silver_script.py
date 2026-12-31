@@ -40,5 +40,10 @@ def test_script_builds_present_tables_reports_failures_and_fails_on_missing(tmp_
     assert (lake / "silver/vehicules/_delta_log").is_dir()
     assert (lake / "quarantine/vehicules/_delta_log").is_dir()
 
+    assert script.main(["--lake", str(lake), "--tables", "vehicules", "--merge"]) == 0
+    out = capsys.readouterr().out
+    assert "MERGE : 0 insérée(s), 0 mise(s) à jour, 2 inchangée(s)" in out
+    assert "0 absente(s) du lot, gardée(s)" in out
+
     assert script.main(["--lake", str(lake), "--tables", "vehicules", "usagers"]) == 1
     assert "ÉCHEC  usagers" in capsys.readouterr().err

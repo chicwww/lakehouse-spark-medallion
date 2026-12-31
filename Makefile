@@ -30,8 +30,8 @@ bronze: setup ## Copy the downloaded CSV files into the bronze layer (Parquet, p
 check-hashes: setup ## Compare the SHA-1 kept in bronze (_source_sha1) with sources/baac-manifest.csv
 	. .venv/bin/activate && python scripts/check_bronze_hashes.py
 
-silver: setup ## Build the typed and cleaned silver layer from bronze (Delta tables, partitioned by year)
-	. .venv/bin/activate && python scripts/build_silver.py
+silver: setup ## Build the silver layer from bronze, Delta tables (incremental: make silver ARGS=--merge)
+	. .venv/bin/activate && python scripts/build_silver.py $(ARGS)
 
 gold: setup ## Build the gold aggregates (by month, by department) from silver (Delta tables)
 	. .venv/bin/activate && python scripts/build_gold.py $(ARGS)

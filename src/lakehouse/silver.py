@@ -24,6 +24,13 @@ partitionnées par `annee`. Les années traitées sont remplacées en une seule
 transaction avec l'option `replaceWhere` : une année sans aucune ligne est
 vidée elle aussi, et une écriture interrompue laisse la version précédente
 intacte. Cela remplace la suppression des dossiers par `shutil` du jour 34.
+
+Deux modes d'écriture pour silver/<table> (jour 42) :
+- REPLACE (défaut) : les années traitées sont remplacées, l'argent est l'image
+  exacte de la source ;
+- MERGE (module `merge`) : seules les lignes nouvelles ou modifiées sont écrites,
+  aucune n'est supprimée ; celles que le lot ne contient plus sont comptées.
+La quarantaine est toujours remplacée : elle décrit le dernier passage.
 """
 
 from __future__ import annotations
@@ -39,6 +46,7 @@ from pyspark.sql import functions as F
 from lakehouse.bronze import LINEAGE_COLUMNS, PARTITION_COLUMN
 from lakehouse.dedup import DedupReport, conflict_losers, deduplicate, duplicate_report
 from lakehouse.layers import quarantine_path, table_path
+from lakehouse.merge import MergeResult, count_absent, merge_into
 from lakehouse.quality import MOTIFS, apply_rules, rules_for
 from lakehouse.source import TABLE_KEYS
 
@@ -191,6 +199,7 @@ def cast_failures(bronze: DataFrame, table: str) -> dict[str, int]:
 
 
 CONFLICT = "conflit_de_cle"
+REPLACE, MERGE = "replace", "merge"
 
 
 @dataclass(frozen=True)
@@ -203,6 +212,8 @@ class SilverResult:
     duplicates: DedupReport
     quarantined: int = 0
     rule_counts: dict[str, int] | None = None
+    merge: MergeResult | None = None  # rempli seulement en mode MERGE
+    absent: int = 0  # lignes gardées par MERGE alors que le lot ne les contient plus
 
 
 def silver_keys(table: str) -> list[str]:
@@ -239,13 +250,19 @@ def _count(spark: SparkSession, path: Path, years: Iterable[object]) -> int:
 
 
 def build_silver(
-    spark: SparkSession, lake_root: str | Path, table: str, years: Iterable[int] | None = None
+    spark: SparkSession,
+    lake_root: str | Path,
+    table: str,
+    years: Iterable[int] | None = None,
+    mode: str = REPLACE,
 ) -> SilverResult:
     """Lit bronze/<table>, écrit silver/<table> (lignes correctes, dédoublonnées)
     et quarantine/<table> (lignes rejetées avec `_motifs`), en tables Delta partitionnées.
 
-    Avec `years`, seules ces années sont relues et remplacées.
+    Avec `years`, seules ces années sont relues. `mode` : REPLACE ou MERGE.
     """
+    if mode not in (REPLACE, MERGE):
+        raise ValueError(f"mode inconnu : {mode!r} (attendu : {REPLACE} ou {MERGE})")
     if table not in TABLE_KEYS:
         raise ValueError(f"table inconnue : {table!r}")
     bronze = spark.read.parquet(str(table_path(lake_root, "bronze", table)))
@@ -263,7 +280,13 @@ def build_silver(
         losers = conflict_losers(split.valid, keys).withColumn(MOTIFS, F.array(F.lit(CONFLICT)))
         silver_path = table_path(lake_root, "silver", table)
         rejected_path = quarantine_path(lake_root, table)
-        write_years(spark, deduplicate(split.valid, keys), silver_path, processed)
+        clean = deduplicate(split.valid, keys)
+        merged, absent = None, 0
+        if mode == MERGE:
+            merged = merge_into(spark, clean, silver_path, keys)
+            absent = count_absent(spark, clean, silver_path, keys, processed)
+        else:
+            write_years(spark, clean, silver_path, processed)
         write_years(spark, split.quarantine.unionByName(losers), rejected_path, processed)
     finally:
         typed_rows.unpersist()
@@ -277,4 +300,6 @@ def build_silver(
         duplicates,
         _count(spark, rejected_path, processed),
         counts,
+        merged,
+        absent,
     )

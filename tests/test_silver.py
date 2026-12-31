@@ -13,6 +13,7 @@ from pyspark.sql.types import DateType, DoubleType, IntegerType, StringType
 
 from lakehouse.bronze import INGESTED_AT, PARTITION_COLUMN, SOURCE_SHA1, ingest_file, raw_csv_path
 from lakehouse.silver import (
+    MERGE,
     SILVER_COLUMNS,
     build_silver,
     cast_failures,
@@ -37,7 +38,9 @@ CARAC_ROWS = [
     '"41,9190";"8,7380"',
     '"201900000003";"30";"02";"2019";"25:10";"x";"01";"01001";"2";"1";"1";"2";"RN 5";"N/A";"5,0"',
 ]
+NEW_ROW = '"201900000009";"15";"06";"2019";"12:00";"1";"39";"39198";"2";"1";"1";"3";"";"47,1";"5,5"'
 RUN_AT = datetime(2026, 12, 21, 20, 0, tzinfo=UTC)
+NEXT_RUN = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
 
 
 def read_delta(spark, path):
@@ -51,13 +54,13 @@ def spark():
     session.stop()
 
 
-def make_bronze(spark, tmp_path, rows=CARAC_ROWS, header=CARAC_HEADER, year=2019):
+def make_bronze(spark, tmp_path, rows=CARAC_ROWS, header=CARAC_HEADER, year=2019, run_at=RUN_AT):
     raw = tmp_path / "raw"
     path = raw_csv_path(raw, year, "caracteristiques")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
     lake = tmp_path / "lake"
-    ingest_file(spark, path, lake, "caracteristiques", year, ingested_at=RUN_AT)
+    ingest_file(spark, path, lake, "caracteristiques", year, ingested_at=run_at)
     return lake, spark.read.parquet(str(lake / "bronze" / "caracteristiques"))
 
 
@@ -227,6 +230,41 @@ def test_build_silver_writes_delta_tables_one_version_per_build(spark, tmp_path)
     # Une reconstruction remplace les lignes au lieu de les ajouter.
     assert read_delta(spark, lake / "silver" / "caracteristiques").count() == 2
     assert DeltaTable.forPath(spark, silver).detail().first()["partitionColumns"] == ["annee"]
+
+
+def test_merge_mode_writes_only_what_changed_and_counts_absent_rows(spark, tmp_path):
+    lake, _ = make_bronze(spark, tmp_path, rows=[*CARAC_ROWS[:2], NEW_ROW.replace("0009", "0008")])
+    first = build_silver(spark, lake, "caracteristiques", mode=MERGE)
+    assert (first.merge.inserted, first.merge.updated, first.absent) == (3, 0, 0)
+
+    # Fichier republié : ligne 1 identique, ligne 2 corrigée, 0008 à la date fausse, 0009 nouvelle.
+    fixed = CARAC_ROWS[1].replace('"08:05"', '"09:05"')
+    wrong = NEW_ROW.replace("0009", "0008").replace('"15";"06"', '"31";"06"')
+    make_bronze(spark, tmp_path, rows=[CARAC_ROWS[0], fixed, wrong, NEW_ROW], run_at=NEXT_RUN)
+    result = build_silver(spark, lake, "caracteristiques", mode=MERGE)
+    done = result.merge
+    assert (done.inserted, done.updated, done.unchanged, done.version) == (1, 1, 1, 1)
+    # 0008 est en quarantaine, mais son ancienne version valide reste en argent : c'est compté.
+    assert (result.absent, result.quarantined, result.rows) == (1, 1, 4)
+
+    rows = by_id(read_delta(spark, lake / "silver" / "caracteristiques"))
+    assert (rows["201900000002"]["heure"], rows["201900000008"]["jour"]) == (9, 15)
+    # La ligne inchangée garde sa date d'ingestion d'origine, la ligne corrigée prend la nouvelle.
+    assert rows["201900000001"]["_ingested_at"] < rows["201900000002"]["_ingested_at"]
+
+
+def test_replace_after_merge_removes_the_absent_rows(spark, tmp_path):
+    lake, _ = make_bronze(spark, tmp_path, rows=CARAC_ROWS[:2])
+    build_silver(spark, lake, "caracteristiques", mode=MERGE)
+    make_bronze(spark, tmp_path, rows=CARAC_ROWS[:1])
+    assert build_silver(spark, lake, "caracteristiques", mode=MERGE).rows == 2
+    replaced = build_silver(spark, lake, "caracteristiques")
+    assert (replaced.rows, replaced.merge) == (1, None)
+
+
+def test_unknown_mode_is_refused(spark, tmp_path):
+    with pytest.raises(ValueError, match="mode inconnu"):
+        build_silver(spark, tmp_path, "caracteristiques", mode="append")
 
 
 def test_years_predicate_lists_each_year_once_in_order():

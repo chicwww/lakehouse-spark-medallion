@@ -90,6 +90,19 @@ def _merge_metrics(table: DeltaTable) -> tuple[int, dict[str, str]]:
     return last["version"], last["operationMetrics"]
 
 
+def count_absent(
+    spark: SparkSession, batch: DataFrame, path: Path, keys: Sequence[str], years: Sequence[int]
+) -> int:
+    """Lignes de la table, pour ces années, dont la clé n'est plus dans le lot.
+
+    MERGE les garde : elles ont disparu de la source ou sont parties en quarantaine.
+    """
+    group = [PARTITION_COLUMN, *keys]
+    table = spark.read.format("delta").load(str(path))
+    kept = table.where(F.col(PARTITION_COLUMN).isin(*years)).select(*group)
+    return kept.join(batch.select(*group), group, "left_anti").count()
+
+
 def merge_into(
     spark: SparkSession, batch: DataFrame, path: Path, keys: Sequence[str]
 ) -> MergeResult:
