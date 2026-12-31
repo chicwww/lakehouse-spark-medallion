@@ -42,6 +42,8 @@ def test_from_csv_to_gold(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "OK     accidents_par_mois  1 lignes" in out
     assert "OK     accidents_par_departement  1 lignes" in out
+    assert "OK     accidents_par_heure  1 lignes" in out
+    assert "OK     usagers_par_profil  2 lignes" in out
     # Le 30 février part en quarantaine : son usager n'a plus d'accident.
     assert "1 accident(s)" in out
     assert "usagers sans accident, non comptés : 1" in out

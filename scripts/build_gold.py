@@ -4,7 +4,7 @@ Exemples :
     python scripts/build_gold.py                # toutes les années en argent
     python scripts/build_gold.py --years 2025   # une seule année recalculée
 
-Code de sortie : 0 si les deux tables sont écrites, 1 sinon (table argent absente,
+Code de sortie : 0 si toutes les tables sont écrites, 1 sinon (table argent absente,
 année incomplète, totaux qui ne retombent pas sur l'argent).
 """
 

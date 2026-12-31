@@ -33,7 +33,7 @@ check-hashes: setup ## Compare the SHA-1 kept in bronze (_source_sha1) with sour
 silver: setup ## Build the silver layer from bronze, Delta tables (incremental: make silver ARGS=--merge)
 	. .venv/bin/activate && python scripts/build_silver.py $(ARGS)
 
-gold: setup ## Build the gold aggregates (by month, by department) from silver (Delta tables)
+gold: setup ## Build the gold aggregates (month, department, hour, user profile) from silver (Delta tables)
 	. .venv/bin/activate && python scripts/build_gold.py $(ARGS)
 
 history: setup ## Show the Delta history of the silver tables (VACUUM: make history ARGS=--vacuum)
