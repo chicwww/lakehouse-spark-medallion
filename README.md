@@ -4,12 +4,12 @@ Projet de portfolio et d'apprentissage en data engineering : un lakehouse
 en architecture médaillon (bronze, argent, or) construit avec PySpark, sur
 des données ouvertes françaises.
 
-> **Statut (2026-12-30) : squelette, choix des données, téléchargement
+> **Statut (2026-12-31) : squelette, choix des données, téléchargement
 > vérifié, Spark en Docker, couche bronze avec traçabilité, couche argent
 > typée, nettoyée, contrôlée par des règles de qualité (lignes rejetées en
 > quarantaine) et dédoublonnée, écrite en Delta Lake avec MERGE incrémental,
-> historique, retour arrière et VACUUM, premiers agrégats de la couche or (par
-> mois et par département).** Les trois couches sont testées sur des fichiers
+> historique, retour arrière et VACUUM, quatre agrégats en couche or (mois,
+> département, heure, profil des usagers).** Les trois couches sont testées sur des fichiers
 > synthétiques ; elles n'ont pas encore tourné sur les vrais fichiers BAAC.
 > Les jours 26 à 38 ont été développés dans un sous-dossier de
 > [`factoryflow-data-platform`](https://github.com/chicwww/factoryflow-data-platform),
@@ -37,7 +37,7 @@ flowchart LR
 |---|---|---|
 | bronze | copie fidèle de la source, avec date d'ingestion et fichier d'origine | Parquet |
 | argent (`silver`) | schéma typé, nettoyage, dédoublonnage, lignes rejetées en quarantaine | Delta Lake (depuis le jour 36) |
-| or (`gold`) | agrégats prêts à l'usage : `accidents_par_mois`, `accidents_par_departement` | Delta Lake (depuis le jour 41) |
+| or (`gold`) | agrégats prêts à l'usage : `accidents_par_mois`, `accidents_par_departement`, `accidents_par_heure`, `usagers_par_profil` | Delta Lake (depuis le jour 41) |
 
 ## Données
 
@@ -78,7 +78,8 @@ make download  # télécharge les 28 fichiers BAAC (environ 223 Mo) dans data/ra
 make bronze    # copie data/raw dans data/lake/bronze en Parquet, partitionné par année
 make check-hashes  # compare les empreintes gardées en bronze au manifeste (code 1 si écart)
 make silver    # bronze typé, nettoyé, contrôlé et dédoublonné dans data/lake/silver, rejets dans data/lake/quarantine (tables Delta)
-make gold      # agrégats par mois et par département dans data/lake/gold, totaux contrôlés contre l'argent
+make silver ARGS=--merge  # n'écrit que les lignes nouvelles ou modifiées, compte celles absentes du lot
+make gold      # quatre agrégats dans data/lake/gold, totaux contrôlés contre l'argent
 make history  # historique Delta des tables argent ; make history ARGS="--compare 0 1" ou ARGS=--vacuum (168 h)
 make help      # liste des commandes
 ```
@@ -107,7 +108,7 @@ src/lakehouse/bronze.py   couche bronze : CSV en Parquet, colonnes en texte, tra
 src/lakehouse/silver.py   couche argent : noms en minuscules, types, -1 en NULL, virgule décimale, date et heure
 src/lakehouse/dedup.py    dédoublonnage argent : une ligne par clé, la plus récente, doublons comptés
 src/lakehouse/quality.py  règles de qualité (rejet ou alerte) et séparation des lignes en quarantaine
-src/lakehouse/gold.py     couche or : agrégats par mois et par département, contrôle des totaux
+src/lakehouse/gold.py     couche or : agrégats des accidents (mois, département, heure) et des usagers (profil), contrôle des totaux
 src/lakehouse/merge.py    MERGE incrémental en Delta : met à jour ce qui a changé, insère le nouveau, ne supprime rien
 src/lakehouse/history.py  historique Delta : lecture d'une ancienne version, comparaison, RESTORE, VACUUM à 7 jours minimum
 src/lakehouse/hashcheck.py contrôle des empreintes _source_sha1 de bronze contre le manifeste
@@ -162,9 +163,10 @@ docs/decisions/           ADR (choix des données, puis choix techniques)
   usagers, 2 cœurs) : les deux agrégats et leur contrôle en 6,0 s, puis 2,2 s
   et 2,0 s dans la même session, écriture Delta non comprise
   ([page du jour 41](docs/wiki/2026-12-30-couche-or-premiers-agregats.md)).
+  Avec les quatre agrégats du jour 42, mêmes tables : 6,8 s, puis 3,5 s et 2,7 s.
 
-- Tests : 151 réussis dans le conteneur en 8 min 18 s (CI n° 2 du dépôt,
-  2026-12-30).
+- Tests : 158 réussis dans le conteneur en 8 min 22 s (CI n° 4 du dépôt,
+  2026-12-31).
 
 Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
 
@@ -172,8 +174,8 @@ Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
 
 - Couche or : aucun chiffre réel publié, faute de vrais fichiers chargés. Les
   blessés hospitalisés ne sont plus un indicateur labellisé depuis 2019 et les
-  usagers en fuite sont inclus depuis 2021 (ONISR). Les deux tables sont
-  écrites dans deux transactions séparées
+  usagers en fuite sont inclus depuis 2021 (ONISR). Les quatre
+  tables sont écrites dans quatre transactions séparées
   ([page du jour 41](docs/wiki/2026-12-30-couche-or-premiers-agregats.md)).
 
 - Historique Delta (jour 38) : VACUUM n'est pas lancé automatiquement et
@@ -224,11 +226,13 @@ Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
 
 - Qualité : règles et seuils choisis par le projet (pas une norme
   officielle), seuils d'alerte **à revoir** sur les vrais fichiers ; aucune
-  règle entre tables pour l'instant. Avant réécriture, les partitions des
-  années traitées sont supprimées avec `shutil` : chemin local seulement, et
-  une écriture qui échoue juste après laisse l'année vide jusqu'au lancement
-  suivant (Delta, au jour 36, rendra l'écriture atomique)
+  règle entre tables pour l'instant
   ([page du jour 34](docs/wiki/2026-12-23-qualite-et-quarantaine.md)).
+
+- Mode `--merge` : une ligne absente du nouveau lot reste en argent, elle est
+  seulement comptée ; relancer `make silver` sans option la retire. Gain de
+  temps non mesuré
+  ([page du jour 42](docs/wiki/2026-12-31-merge-branche-et-agregats-complementaires.md)).
 
 ## Licence
 
