@@ -17,6 +17,7 @@ from lakehouse.gold import (
     years_to_build,
 )
 from lakehouse.layers import table_path
+from lakehouse.layout import table_layout
 from lakehouse.silver import write_years
 from lakehouse.spark import build_session
 
@@ -188,9 +189,15 @@ def test_build_gold_writes_delta_and_replaces_only_the_requested_year(
     }
     assert (result.accidents, result.accidents_without_users, result.orphan_users) == (4, 1, 1)
 
+    gold_path = table_path(tmp_path, "gold", "accidents_par_mois")
+    layout = table_layout(spark, gold_path)
+    assert (layout.partition_columns, layout.files, layout.years) == ((), 1, 2)
+
     # Les deux années changent en argent, une seule est recalculée en or.
     write_years(spark, usagers.withColumn("grav", F.lit(2)), users_path, [2021, 2022])
     build_gold(spark, tmp_path, [2022])
-    gold = spark.read.format("delta").load(str(table_path(tmp_path, "gold", "accidents_par_mois")))
+    gold = spark.read.format("delta").load(str(gold_path))
     tues = {(r["annee"], r["mois"]): r["tues"] for r in gold.collect()}
     assert tues == {(2021, 1): 1, (2021, 2): 0, (2022, 1): 1}
+    # Sans partition, l'année gardée et l'année recalculée tiennent dans deux fichiers au plus.
+    assert table_layout(spark, gold_path).files <= 2

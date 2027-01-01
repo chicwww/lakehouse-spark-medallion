@@ -215,7 +215,9 @@ def build_gold(
         for table in tables.values():
             reconcile(table, accidents, attached)
         for name, table in tables.items():
-            write_years(spark, table, table_path(lake_root, "gold", name), selected)
+            # Quelques centaines de lignes : un seul fichier, sans partition (ADR 0002).
+            path = table_path(lake_root, "gold", name)
+            write_years(spark, table.coalesce(1), path, selected, partitioned=False)
         rows = {name: table.count() for name, table in tables.items()}
         without_users = facts.where(F.col("usagers").isNull()).count()
     finally:

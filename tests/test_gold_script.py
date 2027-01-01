@@ -48,3 +48,9 @@ def test_from_csv_to_gold(tmp_path, capsys):
     assert "1 accident(s)" in out
     assert "usagers sans accident, non comptés : 1" in out
     assert (lake / "gold/accidents_par_mois/_delta_log").is_dir()
+
+    assert run("table_layout", "--lake", lake) == 0
+    out = capsys.readouterr().out
+    assert "silver/usagers  " in out and "partition : annee" in out
+    assert "gold/usagers_par_profil  1 fichier(s)" in out and "partition : aucune" in out
+    assert run("table_layout", "--lake", tmp_path / "vide") == 1
