@@ -1,4 +1,4 @@
-.PHONY: help setup test lint format clean download bronze check-hashes silver gold history smoke docker-build docker-smoke
+.PHONY: help setup test lint format clean download bronze check-hashes silver gold history layout smoke docker-build docker-smoke
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-8s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ gold: setup ## Build the gold aggregates (month, department, hour, user profile)
 
 history: setup ## Show the Delta history of the silver tables (VACUUM: make history ARGS=--vacuum)
 	. .venv/bin/activate && python scripts/delta_history.py $(ARGS)
+
+layout: setup ## Show files, size and partitioning of the Delta tables (silver, quarantine, gold)
+	. .venv/bin/activate && python scripts/table_layout.py $(ARGS)
 
 smoke: setup ## Start Spark locally, aggregate and round-trip a small Parquet file
 	. .venv/bin/activate && python scripts/smoke_spark.py

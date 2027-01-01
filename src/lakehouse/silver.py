@@ -229,17 +229,25 @@ def years_predicate(years: Iterable[object]) -> str:
     return f"{PARTITION_COLUMN} IN ({', '.join(str(v) for v in values)})"
 
 
-def write_years(spark: SparkSession, df: DataFrame, path: Path, years: Iterable[object]) -> None:
+def write_years(
+    spark: SparkSession,
+    df: DataFrame,
+    path: Path,
+    years: Iterable[object],
+    partitioned: bool = True,
+) -> None:
     """Remplace dans la table Delta les années `years` par `df`, en une transaction.
 
-    Première écriture : la table est créée, partitionnée par `annee`. Ensuite,
+    Première écriture : la table est créée, partitionnée par `annee`, sauf si
+    `partitioned` est faux (petites tables or, ADR 0002). Une table existante garde
+    son rangement : il faut la supprimer pour en changer. Ensuite,
     `replaceWhere` efface les lignes de ces années et écrit les nouvelles ; une
     ligne hors de ces années fait échouer l'écriture au lieu de passer en silence.
     """
     writer = df.write.format("delta").mode("overwrite")
     if DeltaTable.isDeltaTable(spark, str(path)):
         writer = writer.option("replaceWhere", years_predicate(years))
-    else:
+    elif partitioned:
         writer = writer.partitionBy(PARTITION_COLUMN)
     writer.save(str(path))
 
