@@ -4,7 +4,7 @@ Projet de portfolio et d'apprentissage en data engineering : un lakehouse
 en architecture médaillon (bronze, argent, or) construit avec PySpark, sur
 des données ouvertes françaises.
 
-> **Statut (2026-12-31) : squelette, choix des données, téléchargement
+> **Statut (2027-01-01) : squelette, choix des données, téléchargement
 > vérifié, Spark en Docker, couche bronze avec traçabilité, couche argent
 > typée, nettoyée, contrôlée par des règles de qualité (lignes rejetées en
 > quarantaine) et dédoublonnée, écrite en Delta Lake avec MERGE incrémental,
@@ -38,6 +38,10 @@ flowchart LR
 | bronze | copie fidèle de la source, avec date d'ingestion et fichier d'origine | Parquet |
 | argent (`silver`) | schéma typé, nettoyage, dédoublonnage, lignes rejetées en quarantaine | Delta Lake (depuis le jour 36) |
 | or (`gold`) | agrégats prêts à l'usage : `accidents_par_mois`, `accidents_par_departement`, `accidents_par_heure`, `usagers_par_profil` | Delta Lake (depuis le jour 41) |
+
+**Partitionnement** : bronze et argent par `annee`, l'unité de rechargement de la
+source ; or sans partition, dans un fichier par table. Raisons et mesures :
+[ADR 0002](docs/decisions/0002-partitionnement-des-tables.md).
 
 ## Données
 
@@ -81,6 +85,7 @@ make silver    # bronze typé, nettoyé, contrôlé et dédoublonné dans data/l
 make silver ARGS=--merge  # n'écrit que les lignes nouvelles ou modifiées, compte celles absentes du lot
 make gold      # quatre agrégats dans data/lake/gold, totaux contrôlés contre l'argent
 make history  # historique Delta des tables argent ; make history ARGS="--compare 0 1" ou ARGS=--vacuum (168 h)
+make layout    # fichiers, taille et partitions des tables Delta (argent, quarantaine, or)
 make help      # liste des commandes
 ```
 
@@ -111,6 +116,7 @@ src/lakehouse/quality.py  règles de qualité (rejet ou alerte) et séparation d
 src/lakehouse/gold.py     couche or : agrégats des accidents (mois, département, heure) et des usagers (profil), contrôle des totaux
 src/lakehouse/merge.py    MERGE incrémental en Delta : met à jour ce qui a changé, insère le nouveau, ne supprime rien
 src/lakehouse/history.py  historique Delta : lecture d'une ancienne version, comparaison, RESTORE, VACUUM à 7 jours minimum
+src/lakehouse/layout.py   rangement physique : fichiers, taille, partitions, règle de 1 Go
 src/lakehouse/hashcheck.py contrôle des empreintes _source_sha1 de bronze contre le manifeste
 scripts/download_baac.py  commande de téléchargement (make download)
 scripts/smoke_spark.py    test de fumée en ligne de commande (make smoke)
@@ -118,6 +124,7 @@ scripts/ingest_bronze.py  ingestion bronze en ligne de commande (make bronze)
 scripts/build_silver.py   construction de la couche argent (make silver)
 scripts/build_gold.py     construction de la couche or (make gold)
 scripts/delta_history.py  historique, comparaison de versions et VACUUM des tables argent (make history)
+scripts/table_layout.py   rangement des tables Delta (make layout)
 scripts/check_bronze_hashes.py  contrôle des empreintes bronze contre le manifeste (make check-hashes)
 Dockerfile                image d'exécution : Java 21 + Python 3 + PySpark épinglé
 sources/                  manifeste des fichiers sources
@@ -165,8 +172,12 @@ docs/decisions/           ADR (choix des données, puis choix techniques)
   ([page du jour 41](docs/wiki/2026-12-30-couche-or-premiers-agregats.md)).
   Avec les quatre agrégats du jour 42, mêmes tables : 6,8 s, puis 3,5 s et 2,7 s.
 
-- Tests : 158 réussis dans le conteneur en 8 min 22 s (CI n° 4 du dépôt,
-  2026-12-31).
+- Partitionnement, tables or synthétiques en Parquet (7 années) : 1 fichier au lieu
+  de 7 par table, et 2,6 à 3,8 fois moins de place
+  ([page du jour 43](docs/wiki/2027-01-01-partitionnement.md)).
+
+- Tests : 162 réussis dans le conteneur en 10 min 53 s (CI n° 6 du dépôt,
+  2027-01-01).
 
 Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
 
@@ -228,6 +239,11 @@ Le benchmark CSV, Parquet et Delta est prévu après les trois couches.
   officielle), seuils d'alerte **à revoir** sur les vrais fichiers ; aucune
   règle entre tables pour l'instant
   ([page du jour 34](docs/wiki/2026-12-23-qualite-et-quarantaine.md)).
+
+- Partitionnement : l'argent reste partitionné par année alors qu'une année pèse
+  bien moins que le 1 Go conseillé par la doc Delta, écart expliqué dans
+  l'[ADR 0002](docs/decisions/0002-partitionnement-des-tables.md). Mesures faites sur
+  des données synthétiques, pas sur des tables Delta.
 
 - Mode `--merge` : une ligne absente du nouveau lot reste en argent, elle est
   seulement comptée ; relancer `make silver` sans option la retire. Gain de
